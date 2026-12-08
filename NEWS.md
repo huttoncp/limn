@@ -2,6 +2,17 @@
 
 * limn is licensed under the GNU General Public License, version 2 or (at
   your option) any later version: GPL (>= 2).
+* The CRPS of a count no longer runs without end when a predictive
+  distribution reaches past 2^53, where a double no longer holds every whole
+  number. This happened in `ilm_cv()` and `ilm_scores()` when a parameter
+  draw from the joint uncertainty of a weakly determined variance gave
+  enormous means. The search for the support's ends now stops when it can
+  narrow no further. Such a row's CRPS is summed coarsely, and flagged.
+  Very wide rows, of more than 2^20 values, sum long runs of the support
+  between bounds and stop refining at 2^14 nodes. Their error estimate is
+  then a bound, from the CDF's monotonicity, and the row is flagged when it
+  stays above 1e-6 of the score. Rows of up to 2^20 values are scored
+  exactly as before.
 * limn reads a fit only through illume's exported functions: `ilm_is_reml()`
   for whether it was fitted by REML, `formula(terms(fit))` for its
   fixed-effects formula, and `ilm_data()` for the rows it was made from, which
