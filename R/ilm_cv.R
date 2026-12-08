@@ -139,7 +139,7 @@ ilm_cv <- function(fit, data, folds, rules = c("log", "crps"), groups = NULL,
 #' @keywords internal
 #' @noRd
 lmn_unknown_covariates <- function(fit, data, folds) {
-  ff <- if (!is.null(fit$fixed_formula)) fit$fixed_formula else stats::formula(fit)
+  ff <- stats::formula(stats::terms(fit))   # the fixed-effects formula, as illume documents it
   vars <- setdiff(all.vars(stats::delete.response(stats::terms(ff))),
                   c(attr(folds, "time"), attr(folds, "group"), attr(folds, "known")))
   vars <- intersect(vars, names(data))

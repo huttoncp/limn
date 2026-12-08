@@ -9,6 +9,23 @@ cv_data <- function(seed = 1) {
 ## wrapper passing ... would leave unevaluable
 quiet <- function(expr) suppressMessages(suppressWarnings(expr))
 
+test_that("the covariates that make a rolling evaluation ex-post come from the fixed-effects formula", {
+  d <- cv_data(4)
+  folds <- ilm_folds(d, type = "rolling", time = "t", group = "site", initial = 7, horizon = 2)
+  ## an offset's variable and a covariate constant within a site are known;
+  ## a random term's grouping variable is not a covariate
+  fit <- quiet(illume::ilm_model(y ~ x + size + offset(log(size)) + (1 | site), data = d,
+                                 family = "poisson", verbose = FALSE))
+  expect_identical(lmn_unknown_covariates(fit, d, folds), "x")
+  ## a covariate inside a function counts by its variable
+  fit_log <- quiet(illume::ilm_model(y ~ log(abs(x) + 1) + (1 | site), data = d,
+                                     family = "poisson", verbose = FALSE))
+  expect_identical(lmn_unknown_covariates(fit_log, d, folds), "x")
+  folds_k <- ilm_folds(d, type = "rolling", time = "t", group = "site", initial = 7, horizon = 2,
+                       known = "x")
+  expect_identical(lmn_unknown_covariates(fit, d, folds_k), character(0))
+})
+
 test_that("grouped cross-validation scores every row once, as a manual refit does", {
   d <- cv_data()
   fit <- quiet(illume::ilm_model(y ~ x + (1 | site), data = d, family = "poisson", verbose = FALSE))

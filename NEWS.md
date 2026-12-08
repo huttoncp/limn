@@ -2,6 +2,13 @@
 
 * limn is licensed under the GNU General Public License, version 2 or (at
   your option) any later version: GPL (>= 2).
+* limn reads a fit only through illume's exported functions: `ilm_is_reml()`
+  for whether it was fitted by REML, `formula(terms(fit))` for its
+  fixed-effects formula, and `ilm_data()` for the rows it was made from, which
+  the trend check uses when time enters only inside a function such as
+  `poly(t, 2)`. It no longer reads the fit's own elements. This needs illume
+  from commit 54c378e on (the export of `ilm_data()`), whose version number is
+  still 0.0.8.9003.
 * A new scoring rule, `"wis"`, in `ilm_scores()` and `ilm_cv()`: the weighted
   interval score of Bracher et al. (2021, section 2.2). It weighs the median's
   absolute error and the interval scores of central intervals at levels
