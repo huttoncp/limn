@@ -252,7 +252,7 @@ ilm_predict <- function(fit, newdata, target = c("mean", "response", "link"), gr
   lpd <- lmn_pick_blocks(lmn_assemble(fit, m, dr, spec, dist, target, seed), cb)
   ## the checks the prediction raises are warned as before, and kept on it
   ck <- list(lmn_collect(lmn_warn_few_groups(spec, m, dr, target,
-                                             reml = isTRUE(fit$reml)))$checks,
+                                             reml = illume::ilm_is_reml(fit)))$checks,
              lmn_collect(lmn_warn_trend(fit, cols, nd, m, vc))$checks)
   rows <- if (is.null(cb)) nd else cb$rows
   rows$new_level <- lpd$new_level
@@ -637,7 +637,8 @@ lmn_repeat_draw <- function(dr, S) {
 ## do; no remedy is measured yet. For a new observation the shortfall is for
 ## units whose effects are drawn or averaged over, and REML narrows it
 ## (prototype P10, studies/prototypes/p10_few_groups_reml.R). On a fit that
-## already used REML (`reml`, from fit$reml) that refit is not suggested again.
+## already used REML (`reml`, from illume's ilm_is_reml()) that refit is not
+## suggested again.
 #' @keywords internal
 #' @noRd
 lmn_warn_few_groups <- function(spec, m, dr, target, reml = FALSE) {
@@ -722,18 +723,15 @@ lmn_is_smooth <- function(expr) {
 
 ## Are the new rows past the data? Rows from ilm_future() say so by their
 ## horizon; others by their time against the last time the fit saw in their
-## series (any series, for one the fit has not seen). The fit's times are in
-## its model frame, or, when time enters only inside a function such as
-## poly(t, 2), in the variables illume keeps beside it (`data_extra`, an
-## element of the fit rather than an exported accessor).
+## series (any series, for one the fit has not seen). The fit's times come
+## from the rows it was made from, as illume's ilm_data() gives them: its
+## model frame, with the variables added back that enter only inside a
+## function such as poly(t, 2).
 #' @keywords internal
 #' @noRd
 lmn_rows_ahead <- function(fit, nd, tv, gv) {
   if (!is.null(nd$horizon)) return(any(nd$horizon > 0, na.rm = TRUE))
-  mf <- stats::model.frame(fit)
-  if (!tv %in% names(mf) && is.data.frame(fit$data_extra) && tv %in% names(fit$data_extra) &&
-      nrow(fit$data_extra) == nrow(mf))
-    mf[[tv]] <- fit$data_extra[[tv]]
+  mf <- illume::ilm_data(fit)
   if (!tv %in% names(mf) || !tv %in% names(nd)) return(FALSE)
   t_fit <- as.numeric(mf[[tv]])
   last <- rep(max(t_fit, na.rm = TRUE), nrow(nd))

@@ -147,6 +147,19 @@ test_that("rows named by time and group are checked for a trend wherever they co
     y ~ poly(t, 2) + (1 | id), data = d, family = "gaussian", verbose = FALSE)))
   expect_warning(ilm_forecast(fit_poly, ahead, uncertainty = "latent", nsim = 20, time = "t", group = "id"),
                  "trends in `t` [(]poly[(]t, 2[)][)]")
+  ## and inside each series' data they are not, by the series' own last time
+  expect_no_warning(ilm_forecast(fit_poly, data.frame(id = c("a", "b"), t = c(3, 12)),
+                                 uncertainty = "latent", nsim = 20, time = "t", group = "id"))
+  ## the same when the fit dropped rows for missing values: its times are those
+  ## of the rows it kept (illume's ilm_data())
+  d_na <- d; d_na$y[c(5, 30)] <- NA
+  fit_na <- suppressMessages(suppressWarnings(illume::ilm_model(
+    y ~ poly(t, 2) + (1 | id), data = d_na, family = "gaussian", verbose = FALSE)))
+  expect_equal(nrow(stats::model.frame(fit_na)), nrow(d) - 2L)
+  expect_warning(ilm_forecast(fit_na, ahead, uncertainty = "latent", nsim = 20, time = "t", group = "id"),
+                 "trends in `t` [(]poly[(]t, 2[)][)]")
+  expect_no_warning(ilm_forecast(fit_na, data.frame(id = c("a", "b"), t = c(3, 12)),
+                                 uncertainty = "latent", nsim = 20, time = "t", group = "id"))
 })
 
 test_that("with every parameter held, a gaussian AR(1) forecast is the Kalman filter's", {
