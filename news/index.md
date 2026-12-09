@@ -4,6 +4,17 @@
 
 - limn is licensed under the GNU General Public License, version 2 or
   (at your option) any later version: GPL (\>= 2).
+- limn reads a fit only through illume’s exported functions:
+  [`ilm_is_reml()`](https://rdrr.io/pkg/illume/man/ilm_is_reml.html) for
+  whether it was fitted by REML, `formula(terms(fit))` for its
+  fixed-effects formula, and
+  [`ilm_data()`](https://rdrr.io/pkg/illume/man/ilm_data.html) for the
+  rows it was made from, which the trend check uses when time enters
+  only inside a function such as `poly(t, 2)`. It no longer reads the
+  fit’s own elements. This needs illume from commit 54c378e on (the
+  export of
+  [`ilm_data()`](https://rdrr.io/pkg/illume/man/ilm_data.html)), whose
+  version number is still 0.0.8.9003.
 - A new scoring rule, `"wis"`, in
   [`ilm_scores()`](https://rdrr.io/pkg/illume/man/ilm_scores.html) and
   [`ilm_cv()`](https://huttoncp.github.io/limn/reference/ilm_cv.md): the
