@@ -656,9 +656,28 @@ lmn_width_groups <- function(width) {
 ## most `rel_tol` of the CRPS, or the pieces are summed exactly. The rigorous
 ## bracket of a monotone piece's block sums, d times its rise, is returned for
 ## the record.
+## Rows wider than `max_exact` values (2^20, 1,048,576) are held to bounded
+## time and memory, and their error estimate is made a bound. Nothing below
+## touches a narrower row, whose sum and estimate are as they were.
+## - A run of integers longer than `max_exact` is not summed term by term.
+##   g(F(k)) is monotone along a piece, so the run's sum lies between its
+##   length times g at either end: the midpoint is taken, and half the gap is
+##   added to the error estimate as it stands (a bound, not scaled by `safety`).
+## - The step stops halving once the next step would need more than
+##   `max_nodes` nodes (2^14).
+## - The error estimate is at least the distance from the estimate to the far
+##   end of the monotone bracket: each block of d integers between two nodes
+##   sums to between d times g at its two ends, since g is monotone along the
+##   piece, so the CRPS lies between the bracket's ends (to rounding). With
+##   Richardson's estimate alone, a row stopped early can understate its error.
+## A support reaching past 2^53, where a double no longer holds every whole
+## number, takes one pass at the first step and is flagged: such a predictive
+## distribution is spread over so many orders of magnitude that only the
+## size of its CRPS means anything.
 #' @keywords internal
 #' @noRd
-lmn_crps_wide <- function(pred, i, y, klo, khi, h = 50, rel_tol = 1e-6, safety = 10) {
+lmn_crps_wide <- function(pred, i, y, klo, khi, h = 50, rel_tol = 1e-6, safety = 10,
+                          max_exact = 2^20, max_nodes = 2^14) {
   cache <- new.env(parent = emptyenv())
   Fat <- function(k) {                              # the mixture's CDF at integers, cached
     key <- as.character(k)
@@ -671,8 +690,10 @@ lmn_crps_wide <- function(pred, i, y, klo, khi, h = 50, rel_tol = 1e-6, safety =
     vapply(key, get, 0, envir = cache, inherits = FALSE)
   }
   exact_run <- function(a, b, g) {                  # sum of g(F(k)) over a..b by the pmf run
-    if (b < a) return(0)
-    sum(g(lmn_mix_cdf_run(pred, i, a, b - a + 1)[1, ]))
+    if (b < a) return(c(sum = 0, bound = 0))
+    if (b - a + 1 <= max_exact) return(c(sum = sum(g(lmn_mix_cdf_run(pred, i, a, b - a + 1)[1, ])), bound = 0))
+    ge <- unname(g(Fat(c(a, b)))); len <- b - a + 1  # too long: the monotone bracket's midpoint
+    c(sum = len * (ge[1] + ge[2]) / 2, bound = len * abs(ge[2] - ge[1]) / 2)
   }
   gb <- function(F) F^2; ga <- function(F) (1 - F)^2
   near_lo <- max(klo, y - h); near_hi <- min(khi, y + h)
@@ -685,32 +706,51 @@ lmn_crps_wide <- function(pred, i, y, klo, khi, h = 50, rel_tol = 1e-6, safety =
                  list(a = max(klo, y + h + 1), b = khi, g = ga))
   simpson <- function(v, d) d / 3 * (v[1] + v[length(v)] + 4 * sum(v[seq(2, length(v) - 1, 2)]) +
                                         2 * sum(v[seq(3, length(v) - 2, 2)]))
+  ## each piece's sum, Richardson's estimate, a long run's bound, and the
+  ## monotone bracket's ends (lo, hi) around the piece's true sum
   piece_sum <- function(p, d) {
     n <- p$b - p$a
-    if (n < 0) return(list(sum = 0, err = 0, bracket = 0))
+    if (n < 0) return(list(sum = 0, err = 0, run_bound = 0, bracket = 0, lo = 0, hi = 0))
     m <- if (d >= 2) floor(n / (4 * d)) * 4 else 0
-    if (m < 8) return(list(sum = exact_run(p$a, p$b, p$g), err = 0, bracket = 0))
+    if (m < 8) {
+      ex <- exact_run(p$a, p$b, p$g)
+      return(list(sum = ex[["sum"]], err = 0, run_bound = ex[["bound"]], bracket = 0,
+                  lo = ex[["sum"]] - ex[["bound"]], hi = ex[["sum"]] + ex[["bound"]]))
+    }
     e <- p$a + m * d
     nodes <- p$a + d * (0:m)
     gv <- p$g(Fat(nodes))
     s_d <- simpson(gv, d); s_2d <- simpson(gv[seq(1, m + 1, 2)], 2 * d)
     gd <- p$g(Fat(c(p$a - 1, p$a + 1, e - 1, e + 1)))
     em <- (gv[1] + gv[m + 1]) / 2 + ((gd[4] - gd[3]) / 2 - (gd[2] - gd[1]) / 2) / 12
-    list(sum = s_d + em + exact_run(e + 1, p$b, p$g), err = abs(s_d - s_2d) / 15,
-         bracket = d * abs(gv[m + 1] - gv[1]))
+    ex <- exact_run(e + 1, p$b, p$g)
+    ## the m blocks of d integers from a to e - 1 (each between d g at its
+    ## first node and d g at the next), then e itself, then the run past e
+    blocks <- d * c(sum(gv[-(m + 1)]), sum(gv[-1]))
+    list(sum = s_d + em + ex[["sum"]], err = abs(s_d - s_2d) / 15, run_bound = ex[["bound"]],
+         bracket = d * abs(gv[m + 1] - gv[1]),
+         lo = min(blocks) + gv[m + 1] + ex[["sum"]] - ex[["bound"]],
+         hi = max(blocks) + gv[m + 1] + ex[["sum"]] + ex[["bound"]])
   }
   width <- khi - klo + 1
+  wide <- width > max_exact
   d <- 2^ceiling(log2(max(2, width / 400)))
   outside <- max(0, klo - y) + max(0, y - khi - 1)
+  coarse <- khi > 2^53
   repeat {
     r <- lapply(pieces, piece_sum, d = d)
     total <- near + outside + sum(vapply(r, `[[`, 0, "sum"))
-    est <- safety * sum(vapply(r, `[[`, 0, "err"))
-    if (est <= rel_tol * total || d < 2) break
+    est <- safety * sum(vapply(r, `[[`, 0, "err")) + sum(vapply(r, `[[`, 0, "run_bound"))
+    if (wide) {                                      # at least the bracket's far end
+      t_lo <- near + outside + sum(vapply(r, `[[`, 0, "lo"))
+      t_hi <- near + outside + sum(vapply(r, `[[`, 0, "hi"))
+      est <- max(est, abs(total - t_lo), abs(t_hi - total))
+    }
+    if (est <= rel_tol * total || d < 2 || coarse || (wide && width / (d / 2) > max_nodes)) break
     d <- d / 2
   }
   list(estimate = total, error_estimate = est, bound = sum(vapply(r, `[[`, 0, "bracket")),
-       flagged = est > rel_tol * total, step = d)
+       flagged = coarse || est > rel_tol * total, step = d)
 }
 
 ## Brier score for a binary outcome: (P(Y = 1) - y)^2.

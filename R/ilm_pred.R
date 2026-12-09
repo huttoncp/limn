@@ -459,18 +459,30 @@ lmn_quantile_root <- function(pred, i, prob, lo, hi, flo, fhi) {
 ## A discrete mixture's quantile for rows i: the smallest integer k in
 ## [lo, hi] with F(k) >= prob, by bisection. lo and hi bracket it, as the
 ## smallest and largest of the draws' own quantiles do.
+## Past 2^53 a double cannot hold every whole number, so a bracket there can
+## stop narrowing (mid + 1 rounds back to mid). A row whose bracket did not
+## move in an iteration stops, and gives the bracket's upper end, the one
+## known to have F >= prob: its quantile is then known only to the spacing of
+## doubles at that size. Below 2^53 every iteration narrows the bracket, so
+## the result there is the exact integer, as before. The cap of 1,100
+## iterations is more than halving across the whole range of doubles takes;
+## it only guards against a loop without end.
 #' @keywords internal
 #' @noRd
 lmn_mix_qint <- function(pred, i, prob, lo, hi) {
   b <- lmn_widen_bracket(pred, i, prob, lo, hi, TRUE); lo <- b$lo; hi <- b$hi
-  repeat {
-    open <- !is.na(lo) & hi > lo
+  stuck <- logical(length(lo))
+  for (it in seq_len(1100L)) {
+    open <- !is.na(lo) & hi > lo & !stuck
     if (!any(open)) break
     mid <- floor((lo + hi) / 2)
     Fm <- lmn_mix(pred, i[open], matrix(mid[open]), "p")[, 1]
     up <- Fm >= prob
+    lo_was <- lo[open]; hi_was <- hi[open]
     hi[open][up] <- mid[open][up]
     lo[open][!up] <- mid[open][!up] + 1
+    stuck[open] <- lo[open] == lo_was & hi[open] == hi_was
   }
+  lo[stuck] <- hi[stuck]
   lo
 }
